@@ -115,6 +115,7 @@ document.querySelectorAll('.tab').forEach(t=>{
     if(t.dataset.page==='map') initMapPage();   // 地图页懒加载（首次进入才请求）
     if(t.dataset.page==='controller') initControllerPage();
     if(t.dataset.page==='equity') initEquityPage();
+    if(t.dataset.page==='geo') initGeoPage();
   });
 });
 
@@ -2181,6 +2182,80 @@ function renderPolicy(d){
   document.getElementById('policyDisclaimer').innerHTML='<div class="sub" style="font-size:11px;color:var(--warn)">'+(d.disclaimer||'')+'</div>';
 }
 
+// ===== 地缘与宏观 =====
+let geoCache={}, geoBusy=false;
+function geoStatusText(){
+  api('/api/geo/status').then(s=>{
+    const el=document.getElementById('geoStatus'); if(!el)return;
+    if(!s||!s.cached){ el.textContent='事件缓存为空 · 首次分析将联网采集'; return; }
+    const t=s.fetched_at?new Date(s.fetched_at*1000).toLocaleString('zh-CN'):'—';
+    el.textContent='事件 '+s.cached+' 条 · 更新 '+t+(s.stale?'（过期）':'');
+  }).catch(()=>{});
+}
+function initGeoPage(){ geoStatusText(); }
+function renderGeo(d){
+  document.getElementById('geoEmpty').style.display='none';
+  document.getElementById('geoContent').style.display='block';
+  const sum=[
+    {l:'地缘因子',v:d.factor!==null&&d.factor!==undefined?d.factor:'—',s:'0-100，50中性；无相关事件不打分'},
+    {l:'相关事件',v:(d.related||[]).length,s:'与该股行业/主营相关'},
+    {l:'事件总量',v:d.event_count||0,s:(d.source||'公开财经快讯')},
+    {l:'敏感度类型',v:Object.keys(d.sensitivity||{}).length,s:'命中的事件类别'}
+  ];
+  document.getElementById('geoSummary').innerHTML=sum.map(c=>
+    '<div class="dim-card"><div class="sub">'+c.l+'</div><div class="score">'+(c.v==null?'—':c.v)+'</div><div class="sub" style="font-size:10px">'+c.s+'</div></div>').join('');
+  const sens=d.sensitivity||{};
+  document.getElementById('geoSensitivity').innerHTML=Object.keys(sens).length?Object.keys(sens).map(k=>{
+    const v=sens[k];
+    const col=v.stance==='承压'?'var(--down)':(v.stance==='潜在受益'?'var(--up)':'var(--muted)');
+    return '<div class="policy-item"><div class="t">'+k+' <span style="color:'+col+';font-weight:600">'+v.stance+'</span>'+
+      '<span class="sub" style="margin-left:8px">敏感度 '+v.weight+'/5</span></div>'+
+      '<div class="m">利好侧:'+(v.benefit_hits||[]).join('/')||'—'+' · 利空侧:'+(v.harm_hits||[]).join('/')||'—'+'</div></div>';
+  }).join(''):'<div class="sub">未命中与该股行业/主营相关的地缘事件类型</div>';
+  const bt=d.by_type||{};
+  document.getElementById('geoByType').innerHTML=Object.keys(bt).length?Object.keys(bt).map(k=>
+    '<div class="rel-row"><span class="nm">'+k+'</span><span class="sub">'+bt[k].count+' 条 · 最高严重度 '+bt[k].max_severity+'</span>'+
+    '<div class="rel-bar"><i style="width:'+Math.min(100,bt[k].count)+'%;background:var(--accent)"></i></div></div>'
+  ).join(''):'<div class="sub">无事件统计</div>';
+  const rel=d.related||[];
+  document.getElementById('geoRelated').innerHTML=rel.length?rel.map(x=>{
+    const col=x.impact==='承压'?'var(--down)':(x.impact==='受益'?'var(--up)':'var(--muted)');
+    return '<div class="policy-item">'+
+      (x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener" class="t" style="color:var(--text);text-decoration:none">'+esc(x.title)+'</a>':'<div class="t">'+esc(x.title)+'</div>')+
+      '<div class="m"><span style="color:'+col+';font-weight:600">'+x.impact+'</span> · 严重度 '+x.severity+' · '+x.time+
+      ' · '+(x.events||[]).map(h=>h.type).join('/')+'</div></div>';
+  }).join(''):'<div class="sub">未找到与该股相关的地缘事件</div>';
+  const top=d.top_events||[];
+  document.getElementById('geoTopEvents').innerHTML=top.length?top.map(x=>
+    '<div class="policy-item">'+(x.url?'<a href="'+esc(x.url)+'" target="_blank" rel="noopener" class="t" style="color:var(--text);text-decoration:none">'+esc(x.title)+'</a>':'<div class="t">'+esc(x.title)+'</div>')+
+    '<div class="m">严重度 '+x.severity+' · '+x.time+' · '+(x.events||[]).map(h=>h.type).join('/')+'</div></div>'
+  ).join(''):'<div class="sub">事件流为空，请点击"刷新事件流"重试</div>';
+  document.getElementById('geoDisclaimer').innerHTML='<div class="sub" style="font-size:11px;color:var(--warn)">'+(d.note||'')+'</div>';
+}
+function runGeo(code, refresh){
+  code=String(code||'').trim().padStart(6,'0');
+  if(!/^\d{6}$/.test(code)){ toast('请输入有效的 A 股代码','error'); return; }
+  if(geoBusy) return;
+  geoBusy=true;
+  const btn=document.getElementById('geoRun'); btn.disabled=true; btn.textContent='分析中…';
+  document.getElementById('geoEmpty').style.display='none';
+  const cacheKey=code+(refresh?'_r':'');
+  if(!refresh&&geoCache[code]){ renderGeo(geoCache[code]); geoBusy=false; btn.disabled=false; btn.textContent='分析地缘影响'; return; }
+  api('/api/geo/'+code+(refresh?'?refresh=1':'')).then(d=>{
+    geoCache[code]=d; renderGeo(d); geoStatusText();
+  }).catch(e=>{
+    document.getElementById('geoEmpty').style.display='block';
+    document.getElementById('geoEmpty').innerHTML='<div class="card"><div class="empty">分析失败：'+esc(e.message)+'</div></div>';
+  }).finally(()=>{ geoBusy=false; btn.disabled=false; btn.textContent='分析地缘影响'; });
+}
+document.getElementById('geoRun').addEventListener('click',()=>runGeo(document.getElementById('geoCode').value.trim(),false));
+document.getElementById('geoRefresh').addEventListener('click',()=>{
+  const v=document.getElementById('geoCode').value.trim();
+  if(!v){ toast('请先输入股票代码','warn'); return; }
+  runGeo(v,true);
+});
+bindSearch('geoCode','geoSearchResults',it=>{ runGeo(it.code,false); });
+
 // ===== 多维综合决策辅助 =====
 document.getElementById('synthLoad').addEventListener('click',function(){
   if(!currentStock){ alert('请先选择一只股票'); return; }
@@ -2260,17 +2335,21 @@ async function renderHoldingView(d){
   const code=String(d.code);
   if(portfolioReady) await portfolioReady;  // 等持仓从服务端加密文件加载完成
   const holds=holdings;
-  const h=holds.find(x=>padCode(x.code)===code);
+  // 关键：同一只股票可能分布在多个账户，必须全部取出后合并，不能只 find 第一条
+  const mine=holds.filter(x=>padCode(x.code)===code);
   const emptyEl=document.getElementById('holdingEmpty');
   const contentEl=document.getElementById('holdingContent');
   const chip=document.getElementById('holdingChip');
-  if(!h){
+  const accEl=document.getElementById('holdingAccounts');
+  if(!mine.length){
     chip.textContent='未持仓';
     chip.className='chip';
     emptyEl.style.display='block'; contentEl.style.display='none';
     return;
   }
-  chip.textContent='已持仓 '+h.shares+' 股';
+  const acctSet=new Set(mine.map(acctOf));
+  chip.textContent='已持仓 '+mine.reduce((s,x)=>s+(Number(x.shares)||0),0)+' 股'
+    +(acctSet.size>1?' · '+acctSet.size+' 个账户':'');
   chip.className='chip up';
   let port=null;
   try{
@@ -2278,28 +2357,47 @@ async function renderHoldingView(d){
       body:JSON.stringify({holdings:holds,days:120})});
   }catch(e){}
   if(seq!==holdingViewSeq) return;  // 已切到其他股票，丢弃
-  const det=(port&&port.details)?port.details.find(x=>x.code===code):null;
+  const dets=((port&&port.details)||[]).filter(x=>padCode(x.code)===code);
   const lastBar=d.bars.length?d.bars[d.bars.length-1]:null;
-  const last=det?det.last:(lastBar?lastBar.close:null);
-  const mv=det?det.market_value:(last!=null?last*h.shares:null);
-  const pnl=det?det.pnl:(last!=null&&h.cost!=null?(last-h.cost)*h.shares:null);
-  const pnlPct=det?det.pnl_pct:(last!=null&&h.cost>0?(last/h.cost-1)*100:null);
+  // 合并口径：股数求和；成本按股数加权；市值/盈亏/权重求和（后端 details 已按(账户,代码)去重）
+  const totalShares=dets.length?dets.reduce((s,x)=>s+(Number(x.shares)||0),0)
+    :mine.reduce((s,x)=>s+(Number(x.shares)||0),0);
+  const costValue=dets.length?dets.reduce((s,x)=>s+(Number(x.cost_value)||0),0)
+    :mine.reduce((s,x)=>s+(Number(x.cost)||0)*(Number(x.shares)||0),0);
+  const avgCost=costValue>0&&totalShares>0?costValue/totalShares:null;
+  const last=dets.length&&dets[0].last!=null?dets[0].last:(lastBar?lastBar.close:null);
+  const mv=dets.length?dets.reduce((s,x)=>s+(x.market_value||0),0)
+    :(last!=null&&totalShares?last*totalShares:null);
+  const allPnlKnown=dets.length?dets.every(x=>x.pnl!=null):mine.every(x=>x.cost>0);
+  const pnl=dets.length?(allPnlKnown?dets.reduce((s,x)=>s+(x.pnl||0),0):null)
+    :(last!=null&&avgCost!=null?(last-avgCost)*totalShares:null);
+  const pnlPct=costValue>0&&pnl!=null?pnl/costValue*100
+    :(last!=null&&avgCost>0?(last/avgCost-1)*100:null);
   const totalMV=(port&&port.details)?port.details.reduce((s,x)=>s+(x.market_value||0),0):null;
-  const weight=(totalMV&&mv!=null&&totalMV>0)?mv/totalMV*100:null;
+  const weight=dets.length?(dets.reduce((s,x)=>s+(x.weight_pct||0),0))
+    :(totalMV&&mv!=null&&totalMV>0?mv/totalMV*100:null);
   const totalPnl=(port&&port.summary)?port.summary.total_pnl:null;
   const fmtMoney=v=>v==null?'—':(Math.abs(v)>=1e8?fmt(v/1e8,2)+'亿':fmt(v,2));
   const metrics=[
-    ['持仓成本',fmtPrice(h.cost,code),''],
+    ['持仓成本(加权)',avgCost==null?'—':fmtPrice(avgCost,code),''],
     ['最新现价',fmtPrice(last,code),''],
-    ['持股数量',h.shares+' 股',''],
-    ['持仓市值',fmtMoney(mv),''],
-    ['浮动盈亏',pnl==null?'—':(pnl>=0?'+':'')+fmtMoney(pnl),pnl>=0?'up':(pnl<0?'down':'')],
+    ['持股数量(合计)',totalShares+' 股',''],
+    ['持仓市值(合计)',fmtMoney(mv),''],
+    ['浮动盈亏(合计)',pnl==null?'—':(pnl>=0?'+':'')+fmtMoney(pnl),pnl>=0?'up':(pnl<0?'down':'')],
     ['盈亏比例',pnlPct==null?'—':pct(pnlPct),pnlPct>=0?'up':(pnlPct<0?'down':'')],
     ['占组合市值',weight==null?'—':fmt(weight,1)+'%',''],
     ['组合总盈亏',totalPnl==null?'—':(totalPnl>=0?'+':'')+fmtMoney(totalPnl),totalPnl>=0?'up':(totalPnl<0?'down':'')],
   ];
   document.getElementById('holdingMetrics').innerHTML=metrics.map(m=>
     `<div class="metric"><div class="k">${m[0]}</div><div class="v ${m[2]}">${m[1]}</div></div>`).join('');
+  // 分账户明细：明确每个账户各持多少，汇总口径可逐行核对
+  if(acctSet.size>1){
+    const rows=dets.length?dets:[];
+    accEl.innerHTML='<div class="sub" style="margin-bottom:6px">分账户持仓明细（合计 '+fmt(totalShares,0)+' 股 · '+acctSet.size+' 个账户）</div>'
+      +'<div style="overflow-x:auto"><table><thead><tr><th>账户</th><th>股数</th><th>成本</th><th>市值</th><th>浮动盈亏</th><th>盈亏比例</th><th>占组合</th></tr></thead><tbody>'
+      +rows.map(x=>`<tr><td>${esc(x.account)}</td><td class="code">${fmt(x.shares,0)}</td><td>${fmtPrice(x.cost,code)}</td><td>${fmtMoney(x.market_value)}</td><td class="${(x.pnl||0)>=0?'up':'down'}">${x.pnl==null?'—':(x.pnl>=0?'+':'')+fmtMoney(x.pnl)}</td><td class="${(x.pnl_pct||0)>=0?'up':'down'}">${x.pnl_pct==null?'—':pct(x.pnl_pct)}</td><td>${fmt(x.weight_pct,2)}%</td></tr>`).join('')
+      +'</tbody></table></div>';
+  }else{ accEl.innerHTML=''; }
   // 结合日线统计的客观描述（描述性陈述，非买卖建议）
   const s=d.stats||{};
   const notes=[];

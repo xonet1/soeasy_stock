@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>股票分析工作台 · 个人自用</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%232563eb'/><path d='M6 22l6-7 5 4 8-10' stroke='white' stroke-width='2.5' fill='none' stroke-linecap='round'/></svg>">
 <script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
 <style>
 :root{
@@ -237,6 +238,7 @@ td.sig-exp + td{padding-left:6px}
     <div class="tab active" data-page="stock">个股技术分析</div>
     <div class="tab" data-page="portfolio">持仓组合分析</div>
     <div class="tab" data-page="screen">全市场选股</div>
+    <div class="tab" data-page="geo">地缘与宏观</div>
     <div class="tab" data-page="signals">买卖信号提醒</div>
     <div class="tab" data-page="picks">量化选股推荐</div>
     <div class="tab" data-page="controller">投资人版图</div>
@@ -311,6 +313,7 @@ td.sig-exp + td{padding-left:6px}
         <div id="holdingEmpty"><div class="empty" style="padding:22px">该股不在当前持仓中 · 可在「持仓组合」页添加后再来看结合视角</div></div>
         <div id="holdingContent" style="display:none">
           <div class="grid g4" id="holdingMetrics" style="margin-top:8px"></div>
+          <div id="holdingAccounts" style="margin-top:14px"></div>
           <div id="holdingNotes" style="margin-top:12px"></div>
         </div>
       </div>
@@ -634,6 +637,34 @@ td.sig-exp + td{padding-left:6px}
     <div class="card"><div class="row" style="justify-content:space-between"><h2>选股结果</h2><span class="sub" id="screenCount"></span></div><div id="screenResult"><div class="empty">设置条件后开始选股</div></div></div>
   </div>
 
+  <!-- 地缘与宏观 -->
+  <div class="page" id="page-geo">
+    <div class="card">
+      <div class="row" style="justify-content:space-between;align-items:center">
+        <div><h2>地缘与宏观</h2><div class="sub">全球财经快讯 → 地缘事件规则映射 → 行业影响 → 个股关联度 <span class="src-tag infer">规则映射 · 需核实</span></div></div>
+        <span class="sub" id="geoStatus">事件缓存加载中…</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <div class="field"><label>股票代码或名称</label><input id="geoCode" placeholder="如 600519 或 贵州茅台" style="width:220px"></div>
+        <button class="btn-primary" id="geoRun">分析地缘影响</button>
+        <button class="btn-ghost" id="geoRefresh">刷新事件流</button>
+      </div>
+      <div id="geoSearchResults" class="search-results"></div>
+      <div class="sub" style="margin-top:10px;color:var(--warn)">事件影响为财经关键词规则映射，不代表政治立场，不预测事件走向；须以官方信息与公司公告为准，非投资建议。</div>
+    </div>
+    <div id="geoEmpty"><div class="card"><div class="empty" style="padding:32px">输入股票代码，查看全球地缘事件流与该股的敏感度、影响方向</div></div></div>
+    <div id="geoContent" style="display:none">
+      <div class="grid g4" id="geoSummary"></div>
+      <div class="grid g2" style="margin-top:16px">
+        <div class="card" style="padding:14px"><div class="sub" style="font-weight:600;margin-bottom:8px">个股敏感度（行业/主营 → 事件类型）</div><div id="geoSensitivity"></div></div>
+        <div class="card" style="padding:14px"><div class="sub" style="font-weight:600;margin-bottom:8px">全市场事件类型分布</div><div id="geoByType"></div></div>
+      </div>
+      <div class="card" style="padding:14px;margin-top:16px"><div class="sub" style="font-weight:600;margin-bottom:8px">与该股相关的地缘事件（按严重度）</div><div id="geoRelated" style="max-height:520px;overflow:auto"></div></div>
+      <div class="card" style="padding:14px;margin-top:16px"><div class="sub" style="font-weight:600;margin-bottom:8px">全球事件流 Top 15</div><div id="geoTopEvents" style="max-height:420px;overflow:auto"></div></div>
+      <div id="geoDisclaimer" style="margin-top:12px"></div>
+    </div>
+  </div>
+
   <!-- 买卖信号 -->
   <div class="page" id="page-signals">
     <div class="card">
@@ -833,6 +864,6 @@ td.sig-exp + td{padding-left:6px}
     </div>
   </div>
 </div>
-<script src="app.js?v=20261124a"></script>
+<script src="app.js?v=20261130b"></script>
 </body>
 </html>
