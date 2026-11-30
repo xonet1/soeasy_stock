@@ -75,6 +75,14 @@ class MarketRouter:
         """仅返回 A 股索引（保持全市场扫描语义不变）。"""
         return self.tdx.build_index() if self.tdx else {}
 
+    def all_codes(self):
+        """仅返回 A 股代码列表（选股/信号全市场扫描用，保持 TdxData 契约）。
+
+        screener.run_picks() 与 signals.scan_market() 都依赖此方法。
+        故意不包含美股：全市场扫描会逐只 read_day，混入美股将触发大量联网。
+        """
+        return self.tdx.all_codes() if self.tdx else []
+
     def read_watchlist(self):
         return self.tdx.read_watchlist() if self.tdx else []
 
